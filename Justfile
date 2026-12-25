@@ -134,6 +134,11 @@ _test_swift package:
 # iOS-only and has no test target of its own.
 test: (_test_swift "Common") (_test_swift "DataModel") (_test_swift "Networking") (_test_swift "Persistence") (_test_swift "AppShared") (_test_swift "Scanning")
 
+# Fake eSCL scanners on the local network, one per test case, for trying the
+# network scanner without hardware. Options: --pages, --page-delay, --port.
+mock-scanner *args:
+  uv run --script scripts/mock_escl_scanner.py {{args}}
+
 lint-format:
   find . -name '*.swift' \
     -not -path '*/.git/*' -not -path '*/.build/*' -not -path '*/vendor/*' -not -path "*/.agents/*" \
