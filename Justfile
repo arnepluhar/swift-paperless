@@ -130,9 +130,14 @@ _test_swift package:
   swift test --package-path {{package}}
 
 # Host-runnable package tests (Common, DataModel, Networking, Persistence,
-# AppShared) run natively on macOS via `swift test`. AppViews is iOS-only and
-# has no test target of its own.
-test: (_test_swift "Common") (_test_swift "DataModel") (_test_swift "Networking") (_test_swift "Persistence") (_test_swift "AppShared")
+# AppShared, Scanning) run natively on macOS via `swift test`. AppViews is
+# iOS-only and has no test target of its own.
+test: (_test_swift "Common") (_test_swift "DataModel") (_test_swift "Networking") (_test_swift "Persistence") (_test_swift "AppShared") (_test_swift "Scanning")
+
+# Fake eSCL scanners on the local network, one per test case, for trying the
+# network scanner without hardware. Options: --pages, --page-delay, --port.
+mock-scanner *args:
+  uv run --script scripts/mock_escl_scanner.py {{args}}
 
 lint-format:
   find . -name '*.swift' \
