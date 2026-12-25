@@ -21,7 +21,9 @@ import os
 /// is a dependency of the ShareExtension, and the extension has no use for
 /// scanner discovery.
 struct NetworkScannerView: View {
-  let onCompletion: (URL) -> Void
+  /// Awaited before the sheet dismisses, so the presenter can rely on the
+  /// import being done by the time its `onDismiss` runs.
+  let onCompletion: @MainActor (URL) async -> Void
 
   @Environment(\.dismiss) private var dismiss
 
@@ -32,7 +34,8 @@ struct NetworkScannerView: View {
 
   private enum Stage {
     case discovery
-    case settings(ScannerRef)
+    /// The request is the one that just failed, so a retry keeps the choices.
+    case settings(ScannerRef, ScanRequest?)
     case scanning(ScannerRef)
   }
 
@@ -41,9 +44,9 @@ struct NetworkScannerView: View {
       Group {
         switch stage {
         case .discovery:
-          DiscoveryList(scanners: discovery.scanners) { stage = .settings($0) }
-        case .settings(let ref):
-          ScanSettingsList(scanner: ref) { request in
+          DiscoveryList(scanners: discovery.scanners) { stage = .settings($0, nil) }
+        case .settings(let ref, let previous):
+          ScanSettingsList(scanner: ref, previous: previous) { request in
             start(scanning: ref, with: request)
           }
         case .scanning(let ref):
@@ -97,16 +100,17 @@ struct NetworkScannerView: View {
 
       do {
         let pages = try await ScannerClient.scan(ref, request, progress: continuation)
-        let url = try assemblePDF(from: pages)
-        onCompletion(url)
+        let url = try await assemblePDF(from: pages)
+        try Task.checkCancellation()
+        await onCompletion(url)
         dismiss()
       } catch is CancellationError {
         Logger.scanning.info("Network scan cancelled")
-        stage = .settings(ref)
+        stage = .settings(ref, request)
       } catch {
         Logger.scanning.error("Network scan failed: \(String(describing: error))")
         errorMessage = message(for: error)
-        stage = .settings(ref)
+        stage = .settings(ref, request)
       }
     }
   }
@@ -199,6 +203,7 @@ private struct DiscoveryList: View {
 
 private struct ScanSettingsList: View {
   let scanner: ScannerRef
+  let previous: ScanRequest?
   let onScan: (ScanRequest) -> Void
 
   @State private var loaded: (capabilities: ScannerCapabilities, request: ScanRequest)?
@@ -233,7 +238,10 @@ private struct ScanSettingsList: View {
         resolved = .fallback
       }
 
-      loaded = (resolved, ScanRequest(default: resolved))
+      let request =
+        previous.flatMap { resolved.sources[$0.source] == nil ? nil : $0 }
+        ?? ScanRequest(default: resolved)
+      loaded = (resolved, request)
     }
   }
 }
@@ -330,8 +338,14 @@ private struct ScanProgressView: View {
         .font(.headline)
       Text(scanner.displayName)
         .foregroundStyle(.secondary)
-      ProgressView(value: progress)
-        .frame(maxWidth: 260)
+      // The fraction covers the transfer only. While the scanner is still moving
+      // paper, or never says how much is coming, there is nothing to measure.
+      if progress > 0 {
+        ProgressView(value: progress)
+          .frame(maxWidth: 260)
+      } else {
+        ProgressView()
+      }
       Button(String(localized: .app(.cancel)), role: .cancel, action: onCancel)
         .padding(.top, 8)
     }
@@ -368,6 +382,7 @@ private func message(for error: any Error) -> String {
   case ScanError.noPages: String(localized: .app(.networkScannerErrorNoPages))
   case ScanError.malformedDocument: String(localized: .app(.networkScannerErrorMalformed))
   case ScanError.timedOut: String(localized: .app(.networkScannerErrorTimedOut))
+  case ScanError.feederFault: String(localized: .app(.networkScannerErrorFeederFault))
   case ScanError.scannerReported(let detail):
     String(localized: .app(.networkScannerErrorReported(detail)))
   default: error.localizedDescription
@@ -380,7 +395,10 @@ private func message(for error: any Error) -> String {
 /// back as several single-page PDFs. One loop covers both that and the JPEG
 /// case — `createPDFFrom(images:)` only handles the latter, and would leave the
 /// PDF branch duplicated here anyway.
-private func assemblePDF(from pages: [Data]) throws -> URL {
+///
+/// Off the main actor, because a full feeder is a lot of image decoding.
+@concurrent
+private func assemblePDF(from pages: [Data]) async throws -> URL {
   let document = PDFDocument()
 
   for data in pages {

@@ -753,13 +753,18 @@ struct DocumentView: View {
       .ignoresSafeArea()
     }
 
-    .sheet(isPresented: $showNetworkScanner) {
-      NetworkScannerView { url in
-        Task { @MainActor in
-          await importModel.importFile(
-            result: [url], isSecurityScoped: false, errorController: errorController)
+    .sheet(
+      isPresented: $showNetworkScanner,
+      onDismiss: {
+        // Empty when the scan was cancelled.
+        if !importModel.importUrls.isEmpty {
           showCreateModal = true
         }
+      }
+    ) {
+      NetworkScannerView { url in
+        await importModel.importFile(
+          result: [url], isSecurityScoped: false, errorController: errorController)
       }
     }
 

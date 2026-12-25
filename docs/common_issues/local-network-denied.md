@@ -5,3 +5,5 @@ iOS applications need explicit user approval to be allowed to connect to local n
 The first time a connection to a local network address is attempted, the app will show a dialog asking for permission to connect to the local network. If this dialog is dismissed, the app will not be able to connect to the local network address.
 
 You can resolved this by navigating to Settings -> Privacy & Security -> Paperless and enabling the "Local Network" switch.
+
+The same permission is needed to find network scanners. If no scanner shows up although it is switched on and on the same network, check this switch first.

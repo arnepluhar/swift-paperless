@@ -19,14 +19,6 @@ import os
 /// disconnected region and the calls are legal. Everything that crosses the
 /// boundary is a value.
 public enum ScannerClient {
-  /// How long a whole scan may take before we give up on it.
-  ///
-  /// Generous, because an ADF stack at 600 dpi legitimately takes minutes. It
-  /// exists to bound SwiftESCL 4.1.1's 503 retry loop — whose counter is
-  /// compared but never incremented, so a scanner stuck on 503 keeps the page
-  /// loop alive indefinitely — not to police slow hardware.
-  public static let scanTimeout: Duration = .seconds(300)
-
   private static func make(_ ref: ScannerRef) throws -> EsclScanner {
     try EsclScanner(
       id: ref.id,
@@ -57,7 +49,7 @@ public enum ScannerClient {
   }
 
   /// Runs one scan start to finish and hands back one payload per document the
-  /// scanner produced.
+  /// scanner produced. Cancelling the calling task releases the scanner.
   ///
   /// - Parameter progress: yields the current fraction as the pages come down.
   ///   The continuation is finished before returning, whether or not the scan
@@ -70,66 +62,11 @@ public enum ScannerClient {
   ) async throws -> [Data] {
     defer { progress?.finish() }
 
-    // The scan and the deadline race as siblings. Whichever finishes first wins
-    // and the other is cancelled — which for the scan means `performScan` gets
-    // to tell the device to drop the job rather than leaving it occupied.
-    //
-    // A plain `Task` + watchdog would not work here: the closure would have to
-    // be `@Sendable`, and nothing non-`Sendable` may be captured, so the scanner
-    // has to be built *inside* the child task. That is what `run(_:_:_:)` does.
-    return try await withThrowingTaskGroup(of: [Data].self) { group in
-      group.addTask { try await run(ref, request, progress) }
-      group.addTask {
-        try await Task.sleep(for: scanTimeout)
-        throw ScanError.timedOut
-      }
-
-      guard let pages = try await group.next() else {
-        throw ScanError.timedOut
-      }
-      group.cancelAll()
-      return pages
-    }
-  }
-
-  /// The scan itself, with every SwiftESCL value confined to this body.
-  @concurrent
-  private static func run(
-    _ ref: ScannerRef,
-    _ request: ScanRequest,
-    _ progress: AsyncStream<Double>.Continuation?
-  ) async throws -> [Data] {
     do {
-      let scanner = try make(ref)
-
-      // Re-read capabilities so the colour mode lands on a value this scanner
-      // named itself rather than the canonical one. It is one cheap GET against
-      // a device we are about to occupy for minutes — but a capability document
-      // we cannot parse is not a reason to refuse to scan.
-      var supportedModes: [ColorMode] = []
-      do {
-        let raw = try await scanner.getCapabilities()
-        supportedModes = raw.sourceCapabilities[request.source.esclSource]?.colorModes ?? []
-      } catch {
-        Logger.scanning.warning(
-          "Could not read capabilities before scanning: \(String(describing: error))")
-      }
-
-      let settings = request.esclSettings(
-        version: ref.esclVersion ?? "2.0", supportedModes: supportedModes)
-
-      // The library hands the closure a non-`Sendable` `Progress`; only the
-      // fraction escapes it. Yielding into the stream keeps the updates ordered,
-      // which a `Task { @MainActor in ... }` per callback would not.
-      let pages = try await scanner.performScan(settings) { report, _ in
-        progress?.yield(report.fractionCompleted)
-      }
-
-      guard !pages.isEmpty else {
-        Logger.scanning.warning("Scan job completed but returned no documents")
-        throw ScanError.noPages
-      }
-
+      let job = ScanJob { ESCLDevice(scanner: try make(ref)) }
+      // Yielding into the stream keeps the updates ordered, which a
+      // `Task { @MainActor in ... }` per callback would not.
+      let pages = try await job.run(request) { progress?.yield($0) }
       Logger.scanning.info("Scan returned \(pages.count) document(s)")
       return pages
     } catch {
@@ -137,7 +74,7 @@ public enum ScannerClient {
     }
   }
 
-  fileprivate static func mapped(_ error: any Error) -> any Error {
+  static func mapped(_ error: any Error) -> any Error {
     if let error = error as? ScanError { return error }
 
     switch error {
@@ -161,6 +98,9 @@ public enum ScannerClient {
       return ScanError.malformedDocument
     case is CancellationError:
       return error
+    // What `URLSession` throws when the surrounding task is cancelled.
+    case let error as URLError where error.code == .cancelled:
+      return CancellationError()
     case let error as URLError where error.code == .timedOut:
       return ScanError.timedOut
     case is URLError:

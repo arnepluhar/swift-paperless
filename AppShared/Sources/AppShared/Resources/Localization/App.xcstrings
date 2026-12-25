@@ -16935,6 +16935,59 @@
         }
       }
     },
+    "networkScannerErrorFeederFault" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arkføderen stoppede, før alle sider var scannet. Kontrollér den for papirstop, og scan igen."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Dokumenteneinzug hat angehalten, bevor alle Seiten gescannt waren. Prüfe ihn auf einen Papierstau und scanne erneut."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The document feeder stopped before all pages were scanned. Check it for a paper jam and scan again."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le chargeur de documents s'est arrêté avant que toutes les pages soient numérisées. Vérifiez qu'il n'y a pas de bourrage papier et relancez la numérisation."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'alimentatore di documenti si è fermato prima di scansionare tutte le pagine. Controlla che non ci sia carta inceppata e ripeti la scansione."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De documentinvoer is gestopt voordat alle pagina's waren gescand. Controleer op vastgelopen papier en scan opnieuw."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podajnik dokumentów zatrzymał się przed zeskanowaniem wszystkich stron. Sprawdź, czy papier się nie zaciął, i zeskanuj ponownie."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Doküman besleyici tüm sayfalar taranmadan durdu. Kâğıt sıkışması olup olmadığını kontrol edip yeniden tarayın."
+          }
+        }
+      }
+    },
     "networkScannerErrorMalformed" : {
       "extractionState" : "manual",
       "localizations" : {
